@@ -26,3 +26,9 @@
 .cdx-styled-list .cdxColorGreen { color: #087c54; }
 .cdx-styled-list .cdxFontSizeDefault { font-size: 1rem; }
 .cdx-styled-list .cdxFontSizeBig { font-size: 1.25rem; }
+
+@supports (color: light-dark(black, white)) {
+    .cdx-styled-list .cdxColorBlack { color: light-dark(#191919, #f1f3f5); }
+    .cdx-styled-list .cdxColorOrange { color: light-dark(#bf5000, #ffae67); }
+    .cdx-styled-list .cdxColorGreen { color: light-dark(#087c54, #63dca7); }
+}

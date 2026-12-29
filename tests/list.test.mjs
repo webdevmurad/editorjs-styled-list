@@ -195,3 +195,181 @@ test('English mobile demo, settings and live output', async () => {
     await page.click('[aria-label="Orange"]')
     await page.waitForSelector('.current .cdxColorOrange')
 })
+
+const loadList = items => render([{ type: 'list', data: { style: 'ordered', color: 'green', size: 'big', items } }])
+const items = async () => (await save())[0].data.items
+const press = key => page.keyboard.press(key)
+async function caret(index, ...keys) {
+    await page.locator('.cdx-styled-list li').nth(index).click()
+    for (const key of keys) await press(key)
+}
+async function paste(text, html = '') {
+    await page.evaluate(([text, html]) => {
+        const data = new DataTransfer()
+        data.setData('text/plain', text)
+        if (html) data.setData('text/html', html)
+        // Firefox ignores clipboardData passed to synthetic ClipboardEvent constructors.
+        const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true })
+        Object.defineProperty(event, 'clipboardData', { value: data })
+        document.activeElement.dispatchEvent(event)
+    }, [text, html])
+}
+
+test('Undo split before undoing previous typing, then redo and branch', async () => {
+    await loadList(['ABC', 'DEF'])
+    await caret(0, 'End', 'x', 'Enter', 'g')
+    await press('Control+z')
+    assert.deepEqual(await items(), ['ABCx', '', 'DEF'])
+    await press('Control+z')
+    assert.deepEqual(await items(), ['ABCx', 'DEF'])
+    await press('Control+z')
+    assert.deepEqual(await items(), ['ABC', 'DEF'])
+    await press('Control+y')
+    await press('Control+Shift+z')
+    assert.deepEqual(await items(), ['ABCx', '', 'DEF'])
+    await press('q')
+    await press('Control+y')
+    assert.deepEqual(await items(), ['ABCx', 'q', 'DEF'])
+})
+
+test('Undo and redo both merge directions without losing inline formatting', async () => {
+    for (const backwards of [true, false]) {
+        const original = ['Left', '<b>Right</b>', 'Last']
+        await loadList(original)
+        if (backwards) await caret(1, 'Home', 'Backspace')
+        else await caret(0, 'End', 'Delete')
+        assert.deepEqual(await items(), ['Left<b>Right</b>', 'Last'])
+        await press('Control+z')
+        assert.deepEqual(await items(), original)
+        await press('Control+Shift+z')
+        assert.deepEqual(await items(), ['Left<b>Right</b>', 'Last'])
+    }
+})
+
+test('Shift+Enter survives typing, undo, redo and reload', async () => {
+    await loadList(['ABC', 'DEF'])
+    await caret(0, 'End', 'Shift+Enter', 'g')
+    assert.deepEqual(await items(), ['ABC<br>g', 'DEF'])
+    await press('Control+z')
+    await press('Control+z')
+    assert.deepEqual(await items(), ['ABC', 'DEF'])
+    await press('Control+y')
+    await press('Control+y')
+    await render(await save())
+    assert.deepEqual(await items(), ['ABC<br>g', 'DEF'])
+    await page.locator('.cdx-styled-list li').nth(1).evaluate(row => {
+        row.focus()
+        getSelection().collapse(row.firstChild, 1)
+    })
+    await press('Shift+Enter')
+    assert.equal((await items())[1], 'D<br>EF')
+})
+
+test('Splitting bold text keeps the caret in the bold run', async () => {
+    await loadList(['<b>ABC</b>', 'DEF'])
+    await caret(0, 'Home', 'ArrowRight', 'Enter', 'x')
+    assert.deepEqual(await items(), ['<b>A</b>', '<b>xBC</b>', 'DEF'])
+    await press('Control+z')
+    await press('Control+z')
+    assert.deepEqual(await items(), ['<b>ABC</b>', 'DEF'])
+    await press('q')
+    assert.equal((await items())[0], '<b>AqBC</b>')
+})
+
+test('Paste plain lines into a selection in one list, undo and redo atomically', async () => {
+    await loadList(['AxB', 'End'])
+    await caret(0, 'Home', 'ArrowRight', 'Shift+ArrowRight')
+    await paste('One\r\n<two>\r\nThree\r\n')
+    await press('x')
+    const blocks = await save()
+    assert.equal(blocks.length, 1)
+    assert.equal(blocks[0].data.color, 'green')
+    assert.deepEqual(await items(), ['AOne', '&lt;two&gt;', 'ThreexB', 'End'])
+    await press('Control+z')
+    await press('Control+z')
+    assert.deepEqual(await items(), ['AxB', 'End'])
+    await press('Control+y')
+    assert.deepEqual(await items(), ['AOne', '&lt;two&gt;', 'ThreeB', 'End'])
+})
+
+test('Paste HTML list as sanitized formatted items, retaining surrounding text', async () => {
+    await loadList(['AB', 'End'])
+    await caret(0, 'Home', 'ArrowRight')
+    await paste('One\nTwo', '<ul><li><b>One</b></li><li><i style="color:red">Two</i></li></ul>')
+    assert.deepEqual(await items(), ['A<b>One</b>', '<i>Two</i>B', 'End'])
+    assert.equal((await save()).length, 1)
+    await render(await save())
+    assert.deepEqual(await items(), ['A<b>One</b>', '<i>Two</i>B', 'End'])
+})
+
+test('Relative links and safe schemes round-trip, unsupported schemes are stripped', async () => {
+    const links = ['docs/first', './here', '../there', '/root', '#part', '?lang=en', 'https://example.org/', 'mailto:a@example.org', 'tel:123']
+    const contents = links.map(href => `<a href="${href}">text</a>`)
+    await loadList([...contents, '<a href="unknown:unsupported">plain</a>'])
+    const expected = [...contents, 'plain']
+    assert.deepEqual(await items(), expected)
+    await render(await save())
+    assert.deepEqual(await items(), expected)
+})
+
+test('Dark color scheme on the editor changes all list colors without changing JSON', async () => {
+    const original = await save()
+    const colors = () => page.locator('.cdx-styled-list li:first-child').evaluateAll(nodes =>
+        nodes.map(n => [getComputedStyle(n).color, getComputedStyle(n, '::marker').color]))
+    const light = await colors()
+    await page.locator('#editor').evaluate(el => el.style.colorScheme = 'dark')
+    const dark = await colors()
+    for (const [index, [text, marker]] of dark.entries()) {
+        assert.notEqual(text, light[index][0])
+        assert.equal(text, marker)
+    }
+    await page.locator('#editor').evaluate(el => el.style.colorScheme = 'light')
+    assert.deepEqual(await colors(), light)
+    assert.deepEqual(await save(), original)
+})
+
+test('Undo after returning from a paragraph never changes that paragraph', async () => {
+    await loadList(['ABC', 'DEF'])
+    await caret(1, 'End', 'Enter', 'Enter', 'q')
+    await caret(0, 'End', 'Control+z')
+    assert.deepEqual(await items(), ['ABC', 'DEF', ''])
+    await press('Control+z')
+    assert.deepEqual(await items(), ['ABC', 'DEF'])
+    assert.equal((await save())[1].data.text, 'q')
+})
+
+test('Mixed HTML and nested pasted lists retain each line only once', async () => {
+    await loadList([''])
+    await caret(0, 'Home')
+    await paste('One\nTwo\nThree\nFour', '<p>One</p><ol><li>Two<ul><li>Three</li></ul></li></ol><p>Four</p>')
+    assert.deepEqual(await items(), ['One', 'Two', 'Three', 'Four'])
+})
+
+test('Trailing soft breaks survive repeated saves without accumulating filler tags', async () => {
+    await loadList(['ABC', ''])
+    await caret(0, 'End', 'Shift+Enter', 'Shift+Enter')
+    await caret(1, 'Home', 'Shift+Enter')
+    for (let i = 0; i < 3; i++) {
+        assert.deepEqual(await items(), ['ABC<br><br>', '<br>'])
+        await render(await save())
+    }
+})
+
+test('Undo stays local to the active list, including non-Latin and Command shortcuts', async () => {
+    const original = await save()
+    await caret(0, 'End', 'Enter')
+    const second = page.locator('.cdx-styled-list').nth(1).locator('li').first()
+    await second.click()
+    await press('End')
+    await press('Enter')
+    await page.keyboard.press('Meta+z')
+    assert.deepEqual((await save())[1], original[1])
+    assert.equal((await save())[0].data.items.length, 4)
+    await page.locator('.cdx-styled-list li').first().evaluate(row => {
+        row.focus()
+        row.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'я', code: 'KeyZ', ctrlKey: true, cancelable: true, bubbles: true,
+        }))
+    })
+    assert.deepEqual(await save(), original)
+})

@@ -1,5 +1,6 @@
 import type { BlockToolConstructorOptions, PopoverItemType, SanitizerConfig } from '@editorjs/editorjs'
 import { IconListBulleted, IconListNumbered, IconText } from '@codexteam/icons'
+import { ListHistory } from './history'
 import './list-plugin.css'
 
 const colors = { black: 'cdxColorBlack', orange: 'cdxColorOrange', green: 'cdxColorGreen' } as const
@@ -48,14 +49,48 @@ export function readListItems(data: ListInput): string[] {
 }
 
 const inline: SanitizerConfig = {
-    br: {}, b: {}, strong: {}, i: {}, em: {},
+    br: {}, b: {}, strong: {}, i: {}, em: {}, mark: {},
     u: { class: true }, span: { class: true },
-    a: element => /^(https?:|mailto:|tel:|\/|#)/i.test(element.getAttribute('href') || '')
-        ? { href: true } : false,
+    a: element => {
+        const href = element.getAttribute('href')?.trim()
+        if (!href) return false
+        try {
+            const url = new URL(href, 'https://editor.invalid/')
+            return ['https:', 'http:', 'mailto:', 'tel:'].includes(url.protocol) ? { href: true } : false
+        } catch { return false }
+    },
 }
 
 function dot(fill: string) {
     return `<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="${fill}"/></svg>`
+}
+
+// Read block boundaries in the inert template before stripping block tags.
+// Collect child lists separately so a parent's HTML never repeats its descendants.
+function pastedRows(html: string): string[] {
+    const template = document.createElement('template')
+    template.innerHTML = html
+    const rows: string[] = []
+    const line = template.content.ownerDocument.createElement('div')
+    const blocks = 'li,ul,ol,p,div'
+    function flush() {
+        if (line.textContent?.trim() || line.querySelector('br')) rows.push(line.innerHTML)
+        line.replaceChildren()
+    }
+    function visit(parent: ParentNode) {
+        for (const child of Array.from(parent.childNodes)) {
+            if (child instanceof Element && (child.matches(blocks) || child.querySelector(blocks))) {
+                flush()
+                visit(child)
+                flush()
+            } else {
+                line.append(child)
+            }
+        }
+    }
+    if (template.content.querySelector(blocks)) visit(template.content)
+    flush()
+    return rows
 }
 
 type Options = BlockToolConstructorOptions<ListInput, ListPluginConfig>
@@ -71,6 +106,7 @@ export class ListPlugin {
     private style: ListData['style']
     private color: ListData['color']
     private size: ListData['size']
+    private history = new ListHistory()
 
     constructor(private options: Options) {
         const { data, api, readOnly } = options
@@ -85,9 +121,28 @@ export class ListPlugin {
         for (const html of readListItems(data)) {
             const item = this.createItem()
             item.innerHTML = api.sanitizer.clean(html, inline)
+            if (!readOnly && item.lastChild?.nodeName === 'BR') this.addCaretSpace(item.lastChild)
             this.list.append(item)
         }
-        if (!readOnly) this.root.addEventListener('keydown', event => this.handleKey(event))
+        if (!readOnly) {
+            this.root.addEventListener('keydown', event => this.handleKey(event))
+            this.root.addEventListener('paste', event => this.paste(event))
+            this.root.addEventListener('beforeinput', event => {
+                const item = event.target
+                if (!(item instanceof HTMLLIElement) || event.defaultPrevented) return
+                const type = event.inputType
+                if (type === 'historyUndo' || type === 'historyRedo') {
+                    this.history.restore(this.list, type === 'historyRedo', event)
+                } else if (type === 'insertLineBreak') {
+                    const selection = window.getSelection()
+                    if (!selection?.rangeCount) return
+                    const range = selection.getRangeAt(0)
+                    if (item.contains(range.commonAncestorContainer)) this.lineBreak(event, item, range)
+                } else {
+                    this.history.record(item, 1, 1, type === 'insertText' || event.isComposing)
+                }
+            })
+        }
     }
 
     render() { return this.root }
@@ -144,18 +199,82 @@ export class ListPlugin {
         window.getSelection()?.collapse(item, offset)
     }
 
+    // Keep an empty final line editable. Only the real break belongs in saved HTML.
+    private addCaretSpace(br: ChildNode) {
+        const filler = document.createElement('br')
+        filler.dataset.filler = ''
+        br.after(filler)
+    }
+
+    private lineBreak(event: Event, item: HTMLLIElement, range: Range) {
+        event.preventDefault()
+        event.stopPropagation()
+        this.history.record(item)
+        range.deleteContents()
+        const br = document.createElement('br')
+        range.insertNode(br)
+        if (!br.nextSibling?.textContent && !br.nextElementSibling) this.addCaretSpace(br)
+        range.setStartAfter(br)
+        range.collapse(true)
+        window.getSelection()?.collapse(range.startContainer, range.startOffset)
+    }
+
+    private paste(event: ClipboardEvent) {
+        const item = event.target
+        const data = event.clipboardData
+        const selection = window.getSelection()
+        if (!(item instanceof HTMLLIElement) || !data || !selection?.rangeCount || data.files.length) return
+        const range = selection.getRangeAt(0)
+        if (!item.contains(range.commonAncestorContainer)) return
+
+        const entries = pastedRows(data.getData('text/html'))
+        const lines = data.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
+        if (entries.length < 2 && lines.length < 2) return
+
+        event.preventDefault()
+        event.stopPropagation()
+        const formatted = entries.length > 1
+        const rows = (formatted ? entries : lines).map(line => {
+            const row = this.createItem()
+            if (formatted) row.innerHTML = this.options.api.sanitizer.clean(line, inline)
+            else row.textContent = line
+            return row
+        })
+        this.history.record(item, 1, rows.length)
+        range.deleteContents()
+        range.setEnd(item, item.childNodes.length)
+        const tail = range.extractContents()
+        if (!item.textContent && item.innerHTML === '<br>') item.replaceChildren()
+        item.append(...rows.shift()!.childNodes)
+        item.after(...rows)
+        const last = rows.at(-1) ?? item
+        const offset = last.childNodes.length
+        if (tail.textContent || !tail.querySelector('br:only-child')) last.append(tail)
+        this.focus(last, offset)
+    }
+
     private exitList(item: HTMLElement) {
         const { api, block } = this.options
         const index = api.blocks.getBlockIndex(block.id)
         const replace = this.list.children.length === 1
-        if (!replace) item.remove()
+        if (!replace) {
+            this.history.record(item.previousElementSibling as HTMLLIElement, 2, 1)
+            item.remove()
+        }
         const paragraph = api.blocks.insert('paragraph', {}, {}, replace ? index : index + 1, true, replace)
         api.caret.setToBlock(paragraph, 'start')
     }
 
     private handleKey(event: KeyboardEvent) {
         const item = event.target
-        if (!(item instanceof HTMLLIElement) || event.isComposing || event.shiftKey) return
+        if (!(item instanceof HTMLLIElement) || event.isComposing || event.defaultPrevented) return
+        if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+            const key = event.key.toLowerCase()
+            const redo = key === 'y' || (key !== 'z' && event.code === 'KeyY')
+            if (redo || key === 'z' || event.code === 'KeyZ') {
+                return this.history.restore(this.list, redo || event.shiftKey, event)
+            }
+        }
         const selection = window.getSelection()
         if (!selection?.rangeCount) return
         const range = selection.getRangeAt(0)
@@ -164,15 +283,21 @@ export class ListPlugin {
         const next = item.nextElementSibling as HTMLLIElement | null
 
         if (event.key === 'Enter') {
+            if (event.shiftKey) return this.lineBreak(event, item, range)
             event.preventDefault()
             event.stopPropagation()
             if (!next && !item.textContent?.trim()) return this.exitList(item)
+            this.history.record(item, 1, 2)
             range.deleteContents()
             range.setEnd(item, item.childNodes.length)
             const after = this.createItem()
             after.append(range.extractContents())
             item.after(after)
             this.focus(after)
+            // Start inside the continued formatting run, even in Firefox.
+            let first: Node = after
+            while (first.firstChild) first = first.firstChild
+            if (first.nodeType === Node.TEXT_NODE) selection.collapse(first, 0)
             return
         }
 
@@ -188,12 +313,13 @@ export class ListPlugin {
         if (left && right) {
             event.preventDefault()
             event.stopPropagation()
+            this.history.record(left, 2, 1)
             if (!left.textContent) left.replaceChildren()
             const offset = left.childNodes.length
             if (right.textContent) left.append(...right.childNodes)
             right.remove()
             this.focus(left, offset)
-        } else if (backwards && !next && !item.textContent) {
+        } else if (backwards && !prev && !next && !item.textContent) {
             event.preventDefault()
             event.stopPropagation()
             this.exitList(item)
@@ -204,8 +330,11 @@ export class ListPlugin {
         return {
             classColor: colors[this.color], classSize: sizes[this.size],
             color: this.color, size: this.size, style: this.style,
-            items: Array.from(this.list.children, item =>
-                item.innerHTML === '<br>' ? '' : this.options.api.sanitizer.clean(item.innerHTML, inline)),
+            items: Array.from(this.list.children, item => {
+                if (!this.options.readOnly && item.innerHTML === '<br>') return ''
+                const html = item.innerHTML.replace(/<br data-filler="">/g, '')
+                return this.options.api.sanitizer.clean(html, inline)
+            }),
         }
     }
 }

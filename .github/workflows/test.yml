@@ -16,6 +16,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - run: npm run check:size
       - run: npm run build:demo
       - run: npm run pack:release
   browsers:

@@ -17,7 +17,7 @@ Change the color and size of an entire list, including its bullets or numbers. N
 Use a bundler that supports ES modules and CSS. Editor.js is a peer dependency. Import the stylesheet once.
 
 ```sh
-npm install @editorjs/editorjs@2.31.7 editorjs-styled-list@1.0.0
+npm install @editorjs/editorjs@2.31.7 editorjs-styled-list@1.0.1
 ```
 
 ```html
@@ -59,8 +59,15 @@ To install from a release archive, download the `.tgz` from [GitHub Releases](ht
 Choose **Styled List** from the Editor.js toolbox. Open the six-dot block menu to switch list type, color or size. The extra toolbar and JSON inspector in the demo belong to the example app.
 
 - Enter splits an item. On an empty final item it starts a paragraph.
+- Shift+Enter inserts a line break inside an item. Splitting bold text keeps the caret in the bold run.
+- Paste multiple lines or HTML list items to add rows at the selection. Nested pasted lists become a flat sequence.
+- Ctrl+Z (⌘Z) undoes edits in the current list. Use Ctrl+Y or Ctrl+Shift+Z (⇧⌘Z) to redo. Each mounted list keeps up to 50 changes. Replacing a block or reloading the document resets its history.
 - Backspace at the start of an item joins it to the previous one. Delete at the end joins the next item.
 - Set `config.language` to `en` or `ru` for the settings menu. It defaults to the document language, with English as fallback. Use `config.placeholder` to change the empty item hint.
+
+### Colors and links
+
+Set `color-scheme: dark` on a dark editor, or `color-scheme: light dark` if its background follows system preferences. Browsers supporting `light-dark()` adjust all three colors for both text and markers. Saved color names stay the same. Relative links such as `../guide`, `docs/start`, `?lang=en` and `#intro` keep their original destinations.
 
 ## Data format
 
@@ -99,6 +106,7 @@ Use Node.js 22.12+ on the 22.x line or Node.js 24. Run `npm ci`, then `npm run d
 
 - `npm test` runs the browser tests in installed Chrome. For Playwright browsers, run `npx playwright-core install chromium firefox webkit` and select one via the `BROWSER` environment variable.
 - `npm run build` checks TypeScript and creates the library in `dist/` and demo in `dist-demo/`.
+- `npm run check:size` compares production Vite builds of Editor.js with and without Styled List. It compresses each JS and CSS file separately at gzip level 9 and fails if the increase exceeds 5,120 bytes (5 KiB). GitHub Actions runs this check on pushes, pull requests and releases.
 - `npm run pack:release` builds an npm archive in `artifacts/`, installs it in a temporary project and checks JavaScript, CSS and TypeScript exports.
 
 [MIT](LICENSE) © webdevmurad

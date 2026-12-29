@@ -1,6 +1,6 @@
 {
   "name": "editorjs-styled-list",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Ordered and bulleted lists for Editor.js with block-level colors and font sizes for text and markers",
   "author": "webdevmurad",
   "license": "MIT",
@@ -10,7 +10,7 @@
   "keywords": ["editorjs", "editor.js", "block-tool", "list", "ordered-list", "bullets", "typography"],
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "type": "module",
-  "files": ["dist", "README.ru.md"],
+  "files": ["dist/list-plugin.js", "dist/list-plugin.d.ts", "dist/list-plugin.css", "README.ru.md"],
   "types": "./dist/list-plugin.d.ts",
   "exports": {
     ".": {
@@ -23,13 +23,14 @@
     "dev": "vite --host 127.0.0.1 --port 5174 --strictPort",
     "typecheck": "tsc --noEmit",
     "build:plugin": "vite build --config vite.lib.config.ts && tsc -p tsconfig.lib.json",
+    "check:size": "npm run build:plugin && node scripts/size/check.mjs",
     "build:demo": "vite build --base ./ --outDir dist-demo",
     "build": "npm run typecheck && npm run build:plugin && npm run build:demo",
     "preview": "vite preview --outDir dist-demo --host 127.0.0.1 --port 4174 --strictPort",
     "prepare": "npm run build:plugin",
     "pack:release": "npm run build:plugin && node scripts/pack-release.mjs",
     "verify:npm": "node scripts/pack-release.mjs --from-npm",
-    "test": "node --test tests/list.test.mjs"
+    "test": "node --test tests/size.test.mjs tests/list.test.mjs"
   },
   "peerDependencies": {
     "@editorjs/editorjs": "^2.31.7"
