@@ -1,0 +1,12 @@
+node_modules/
+dist/
+dist-demo/
+test-results/
+*.log
+*.tgz
+.vite/
+.env*
+.npmrc
+.DS_Store
+.vscode/
+artifacts/

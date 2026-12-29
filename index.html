@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Styled List · Editor.js</title>
+  <link rel="icon" href="/demo/logo.svg">
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <img src="/demo/logo.svg" width="36" height="36" alt="">
+      <h1>Styled List</h1>
+      <span class="sub">Editor.js</span>
+      <a id="language" href="?lang=en" lang="en" aria-label="English">EN</a>
+      <button id="reset" title="Сбросить пример" aria-label="Сбросить пример">
+        <svg viewBox="0 0 24 24"><path d="M3 5v6h6M4 10a8.6 8.6 0 1 1 2 8"/></svg>
+        <span>Сбросить</span>
+      </button>
+      <button id="add" class="primary">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Добавить список</span>
+      </button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-label="Редактор списков">
+      <div class="panel-top">
+        <h2>Редактор</h2>
+        <button id="preview" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Просмотр</span>
+        </button>
+      </div>
+      <div class="card">
+        <div class="toolbar" role="toolbar" aria-label="Настройки списка">
+          <div role="group" aria-label="Тип списка">
+            <button data-field="style" value="ordered" title="Нумерованный" aria-label="Нумерованный"></button>
+            <button data-field="style" value="unordered" title="Маркированный" aria-label="Маркированный"></button>
+          </div>
+          <div role="group" aria-label="Цвет списка">
+            <button data-field="color" value="black" title="Чёрный" aria-label="Чёрный"></button>
+            <button data-field="color" value="orange" title="Оранжевый" aria-label="Оранжевый"></button>
+            <button data-field="color" value="green" title="Зелёный" aria-label="Зелёный"></button>
+          </div>
+          <div role="group" aria-label="Размер текста">
+            <button data-field="size" value="default" title="Обычный размер" aria-label="Обычный размер">А</button>
+            <button data-field="size" value="big" title="Крупный размер" aria-label="Крупный размер">А</button>
+          </div>
+        </div>
+        <div id="editor"></div>
+        <div class="foot"><span id="counts"></span><span id="active"></span></div>
+      </div>
+      <p class="hint"><kbd>Enter</kbd> — новый пункт. На пустом последнем пункте — выход из списка.</p>
+    </section>
+    <section aria-label="Результат сохранения">
+      <div class="panel-top">
+        <h2>JSON</h2>
+        <button id="copy" aria-label="Копировать JSON">
+          <svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+          <span>Копировать</span>
+        </button>
+      </div>
+      <div class="card inspector">
+        <div class="toolbar" role="group" aria-label="Вывод JSON">
+          <button id="single" aria-pressed="true">Блок</button>
+          <button id="all" aria-pressed="false">Документ</button>
+        </div>
+        <pre tabindex="0" aria-label="Данные Editor.js"><code></code></pre>
+        <div class="foot"><span id="status" role="status">Загрузка…</span><span>editor.save()</span></div>
+      </div>
+      <p class="hint">Выберите список в редакторе, чтобы увидеть его данные. При перезагрузке правки сбросятся.</p>
+    </section>
+  </main>
+  <dialog aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Вернуть исходные списки?</h2>
+    <p>Текущие изменения будут потеряны.</p>
+    <form method="dialog">
+      <button value="cancel">Отмена</button>
+      <button value="reset" class="primary">Сбросить</button>
+    </form>
+  </dialog>
+  <script type="module" src="/demo/main.ts"></script>
+</body>
+</html>
