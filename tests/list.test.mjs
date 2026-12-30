@@ -45,6 +45,116 @@ const render = blocks => page.evaluate(async blocks => {
 }, blocks)
 const json = async () => JSON.parse(await page.locator('code').textContent())
 
+const configured = { defaultStyle: 'ordered', defaultColor: 'green', defaultSize: 'big' }
+const listData = (items, style = 'unordered', color = 'black', size = 'default') => ({
+    style, color, size, items,
+    classColor: { black: 'cdxColorBlack', orange: 'cdxColorOrange', green: 'cdxColorGreen' }[color],
+    classSize: size === 'big' ? 'cdxFontSizeBig' : 'cdxFontSizeDefault',
+})
+
+async function openDefaults() {
+    await page.goto(new URL('/tests/defaults.html', server.resolvedUrls.local[0]).href)
+}
+
+test('Toolbox applies list defaults, then saves user overrides across reload and read-only mode', async () => {
+    await openDefaults()
+    await page.evaluate(async config => {
+        window.editor = await createEditor(config, { blocks: [
+            { type: 'list', data: { items: ['Saved'], color: 'black', style: 'unordered', size: 'default' } },
+            { type: 'paragraph', data: { text: '' } },
+        ] })
+    }, configured)
+    await page.locator('.ce-paragraph').click()
+    await page.locator('.ce-toolbar__plus').click()
+    await page.getByText('Styled List', { exact: true }).first().click()
+    const item = page.locator('.cdx-styled-list ol.cdxColorGreen.cdxFontSizeBig li')
+    await item.fill('New')
+    const data = () => page.evaluate(async () => (await editor.save()).blocks.map(block => block.data))
+    assert.deepEqual(await data(), [listData(['Saved']), listData(['New'], 'ordered', 'green', 'big')])
+
+    await item.click()
+    await page.locator('.ce-toolbar__settings-btn').click()
+    await page.locator('.ce-settings').getByText('Orange', { exact: true }).first().click()
+    const expected = [listData(['Saved']), listData(['New'], 'ordered', 'orange', 'big')]
+    assert.deepEqual(await data(), expected)
+    await page.evaluate(async () => {
+        const saved = await editor.save()
+        editor.destroy()
+        window.editor = await createEditor({ defaultColor: 'green' }, saved, true)
+    })
+    assert.equal(await page.locator('.cdx-styled-list ul.cdxColorBlack.cdxFontSizeDefault li').innerText(), 'Saved')
+    assert.equal(await page.locator('.cdx-styled-list ol.cdxColorOrange.cdxFontSizeBig li').innerText(), 'New')
+    assert.equal(await page.locator('li[contenteditable=true]').count(), 0)
+    await page.evaluate(() => editor.readOnly.toggle(false))
+    assert.deepEqual(await data(), expected)
+})
+
+test('All 12 default combinations and independent options use the six-field output', async () => {
+    await openDefaults()
+    const cases = [
+        [undefined, listData([''])],
+        [{ defaultStyle: 'ordered' }, listData([''], 'ordered')],
+        [{ defaultColor: 'orange' }, listData([''], 'unordered', 'orange')],
+        [{ defaultSize: 'big' }, listData([''], 'unordered', 'black', 'big')],
+        [{ defaultStyle: 'numbered', defaultColor: 'red', defaultSize: 'large' }, listData([''])],
+        [{ defaultStyle: null, defaultColor: ['green'], defaultSize: 'big' }, listData([''], 'unordered', 'black', 'big')],
+        [{ defaultStyle: 'ordered', defaultColor: 'constructor', defaultSize: 4 }, listData([''], 'ordered')],
+    ]
+    for (const style of ['ordered', 'unordered']) {
+        for (const color of ['black', 'orange', 'green']) {
+            for (const size of ['default', 'big']) {
+                cases.push([{ defaultStyle: style, defaultColor: color, defaultSize: size }, listData([''], style, color, size)])
+            }
+        }
+    }
+    const actual = await page.evaluate(async configs => {
+        const results = []
+        for (const config of configs) {
+            const editor = await createEditor(config)
+            const block = editor.blocks.insert('list', {})
+            results.push((await block.save()).data)
+            editor.destroy()
+        }
+        return results
+    }, cases.map(([config]) => config))
+    assert.deepEqual(actual, cases.map(([, expected]) => expected))
+})
+
+test('Supplying items or partial data keeps v1.0.1 formatting, including legacy class names', async () => {
+    await openDefaults()
+    const inputs = [
+        { items: [] }, { items: ['Text'] }, { items: ['Text'], color: 'orange' },
+        { items: ['Text'], style: 'ordered' }, { size: 'big' },
+        { items: ['Legacy'], classColor: 'cdxColorOrange', classSize: 'cdxFontSizeBig' },
+        { items: ['Explicit'], style: 'unordered', color: 'black', size: 'default',
+            classColor: 'cdxColorGreen', classSize: 'cdxFontSizeBig' },
+    ]
+    const saved = await page.evaluate(async ({ config, inputs }) => {
+        const editor = await createEditor(config)
+        for (const input of inputs) editor.blocks.insert('list', input)
+        const document = await editor.save()
+        await editor.render(document)
+        return (await editor.save()).blocks.filter(block => block.type === 'list').map(block => block.data)
+    }, { config: configured, inputs })
+    assert.deepEqual(saved, [
+        listData(['']), listData(['Text']), listData(['Text'], 'unordered', 'orange'),
+        listData(['Text'], 'ordered'), listData([''], 'unordered', 'black', 'big'),
+        listData(['Legacy'], 'unordered', 'orange', 'big'), listData(['Explicit']),
+    ])
+})
+
+test('Two editors on one page keep independent new-list defaults', async () => {
+    await openDefaults()
+    const result = await page.evaluate(async config => {
+        const a = await createEditor(config)
+        const b = await createEditor({ defaultColor: 'orange' })
+        const insert = async editor => (await editor.blocks.insert('list', {}).save()).data
+        return [await insert(a), await insert(b), await insert(a)]
+    }, configured)
+    const green = listData([''], 'ordered', 'green', 'big')
+    assert.deepEqual(result, [green, listData([''], 'unordered', 'orange'), green])
+})
+
 test('12 сочетаний типа, цвета и размера сохраняются без потерь', async () => {
     const colors = {
         black: ['cdxColorBlack', 'rgb(25, 25, 25)'],

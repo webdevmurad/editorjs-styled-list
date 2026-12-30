@@ -73,10 +73,20 @@ assert(readFileSync(stylesheet, 'utf8').trim(), 'The exported stylesheet is empt
 `)
     runNode(['smoke.mjs'], consumer)
 
+    // The local archive can expose new options before the published package does.
     writeFileSync(join(consumer, 'smoke.ts'), `
 import type { EditorConfig } from '@editorjs/editorjs'
 import { ListPlugin, readListItems, type ListPluginConfig, type ListData } from 'editorjs-styled-list'
 const config: ListPluginConfig = { language: 'en', placeholder: 'Item' }
+${fromRegistry ? '' : `
+const defaults: ListPluginConfig = { defaultStyle: 'ordered', defaultColor: 'green', defaultSize: 'big' }
+// @ts-expect-error List styles use the saved style codes.
+defaults.defaultStyle = 'numbered'
+// @ts-expect-error Only built-in colors are supported.
+defaults.defaultColor = 'red'
+// @ts-expect-error The larger size is named big.
+defaults.defaultSize = 'large'
+`}
 const editor: EditorConfig = { tools: { list: { class: ListPlugin, config } } }
 const data: Partial<ListData> = { color: 'green', size: 'big', style: 'ordered', items: ['One'] }
 const items: string[] = readListItems(data)
