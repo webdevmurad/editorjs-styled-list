@@ -18,6 +18,9 @@ export interface ListData {
 export interface ListPluginConfig {
     language?: 'en' | 'ru'
     placeholder?: string
+    defaultStyle?: ListData['style']
+    defaultColor?: ListData['color']
+    defaultSize?: ListData['size']
 }
 
 export type ListInput = Partial<Omit<ListData, 'items'>> & {
@@ -110,10 +113,15 @@ export class ListPlugin {
 
     constructor(private options: Options) {
         const { data, api, readOnly } = options
-        this.style = data.style === 'ordered' ? 'ordered' : 'unordered'
-        this.color = data.color && Object.hasOwn(colors, data.color) ? data.color
+        // Editor.js supplies {} for a new block. Even { items: [] } is existing data.
+        const defaults = Object.keys(data).length === 0 ? options.config : undefined
+        const style = data.style ?? defaults?.defaultStyle
+        const color = data.color ?? defaults?.defaultColor
+        const size = data.size ?? defaults?.defaultSize
+        this.style = style === 'ordered' ? 'ordered' : 'unordered'
+        this.color = typeof color === 'string' && Object.hasOwn(colors, color) ? color
             : data.classColor === colors.orange ? 'orange' : data.classColor === colors.green ? 'green' : 'black'
-        this.size = data.size === 'big' || (!data.size && data.classSize === sizes.big) ? 'big' : 'default'
+        this.size = size === 'big' || (!size && data.classSize === sizes.big) ? 'big' : 'default'
         this.root.className = 'cdx-styled-list'
         this.list = document.createElement(this.style === 'ordered' ? 'ol' : 'ul')
         this.root.append(this.list)

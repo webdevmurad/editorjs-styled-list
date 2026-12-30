@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>List defaults</title></head>
+<body>
+<script type="module">
+    import EditorJS from '@editorjs/editorjs'
+    import { ListPlugin } from '../list-plugin'
+
+    window.createEditor = async (config, data, readOnly = false) => {
+        const holder = document.createElement('div')
+        document.body.append(holder)
+        const editor = new EditorJS({
+            holder, data, readOnly, minHeight: 40,
+            tools: { list: { class: ListPlugin, config } },
+        })
+        await editor.isReady
+        return editor
+    }
+</script>
+</body>
+</html>
