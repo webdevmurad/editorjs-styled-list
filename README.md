@@ -109,4 +109,13 @@ Use Node.js 22.12+ on the 22.x line or Node.js 24. Run `npm ci`, then `npm run d
 - `npm run check:size` compares production Vite builds of Editor.js with and without Styled List. It compresses each JS and CSS file separately at gzip level 9 and fails if the increase exceeds 5,120 bytes (5 KiB). GitHub Actions runs this check on pushes, pull requests and releases.
 - `npm run pack:release` builds an npm archive in `artifacts/`, installs it in a temporary project and checks JavaScript, CSS and TypeScript exports.
 
+## Releasing a stable version
+
+1. Prepare the version, lockfile, both READMEs and changelog through a pull request to `dev`. Merge the release PR into `main` and wait for **Tests** to pass on that exact commit.
+2. Before the first automated release, configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions, owner `webdevmurad`, repository `editorjs-styled-list`, workflow `release.yml`, environment `npm`. Allow direct `npm publish`. Create this connection within two days of the first publication. The GitHub environment accepts only tags matching `v*`. Use a GitHub-hosted runner with Node.js 24 and npm 11.5.1 or later. No npm token is needed.
+3. After the maintainer approves the release, tag the current **main** commit as `vX.Y.Z` and publish a stable GitHub Release for that tag using the matching changelog entry. The default branch is `dev`, so verify the target commit. A tag push alone does not publish.
+4. Follow **Release package** in Actions. It checks the tag, main CI and package metadata, attaches the tested archive and compares its SHA-512 digest after downloading it. Only the publish job requests an OIDC token. Retry a failed release run only after checking the cause. An identical version on npm is skipped. A different archive for the same version stops the job.
+
+To test without publishing, run `node --test tests/npm-release.test.mjs`. In Actions, **Run workflow** on the updated workflow builds and tests the specified tag without uploading assets or publishing. After a release, check the exact version and provenance on npm, then sync `main` back into `dev` through a PR.
+
 [MIT](LICENSE) © webdevmurad
