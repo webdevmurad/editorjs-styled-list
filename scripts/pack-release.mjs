@@ -80,6 +80,13 @@ import { ListPlugin, readListItems, type ListPluginConfig, type ListData } from 
 const config: ListPluginConfig = { language: 'en', placeholder: 'Item' }
 ${fromRegistry ? '' : `
 const defaults: ListPluginConfig = { defaultStyle: 'ordered', defaultColor: 'green', defaultSize: 'big' }
+const choices: ListPluginConfig = { styles: ['unordered'], colors: ['green', 'black'], sizes: ['default'] } as const
+// @ts-expect-error Only the built-in list types are available.
+choices.styles = ['checklist']
+// @ts-expect-error The palette accepts an array of built-in colors.
+choices.colors = ['green', 'red']
+// @ts-expect-error Sizes must be an array.
+choices.sizes = 'big'
 // @ts-expect-error List styles use the saved style codes.
 defaults.defaultStyle = 'numbered'
 // @ts-expect-error Only built-in colors are supported.
