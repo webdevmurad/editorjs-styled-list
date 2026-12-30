@@ -155,6 +155,119 @@ test('Two editors on one page keep independent new-list defaults', async () => {
     assert.deepEqual(result, [green, listData([''], 'unordered', 'orange'), green])
 })
 
+const restricted = { styles: ['unordered'], colors: ['green', 'black'], sizes: ['default'] }
+const fixed = { ...restricted, colors: ['black'] }
+
+async function openListMenu(editorIndex = 0) {
+    const root = page.locator('.codex-editor').nth(editorIndex)
+    await root.locator('.cdx-styled-list li').first().click()
+    await root.locator('.ce-toolbar__settings-btn').click()
+    const menu = root.locator('.ce-settings .ce-popover__items:visible')
+    await menu.locator('[data-item-name="delete"]').waitFor()
+    return menu
+}
+
+// Include the separator Editor.js inserts before the built-in actions.
+const menuLabels = menu => menu.locator(':scope > *').evaluateAll(nodes =>
+    nodes.filter(node => !node.dataset.itemName)
+        .map(node => node.classList.contains('ce-popover-item-separator') ? '|' : node.textContent))
+
+test('Choices respect custom order, discard invalid entries and prefer allowed defaults', async () => {
+    await openDefaults()
+    await page.evaluate(async () => {
+        window.editor = await createEditor({
+            styles: ['unordered', 'bad', 'ordered', 'unordered'],
+            colors: ['green', null, 'constructor', 'black', 'green', ['orange']],
+            sizes: ['big', 'default', 'big'],
+            defaultStyle: 'ordered', defaultColor: 'orange', defaultSize: 'default',
+        })
+        editor.blocks.insert('list', {})
+    })
+    await page.locator('.cdx-styled-list li').fill('New')
+    const menu = await openListMenu()
+    assert.deepEqual(await menuLabels(menu),
+        ['Bulleted', 'Numbered', '|', 'Green', 'Black', '|', 'Large size', 'Regular size', '|'])
+    assert.deepEqual(await menu.locator('.ce-popover-item--active').allTextContents(), ['Numbered', 'Green', 'Regular size'])
+    await menu.getByText('Black', { exact: true }).click()
+    assert.deepEqual(await page.evaluate(async () => (await editor.save()).blocks.at(-1).data),
+        listData(['New'], 'ordered'))
+})
+
+test('Choices distinguish the built-in list default from the configured menu order', async () => {
+    await openDefaults()
+    const cases = [
+        [{ styles: ['ordered', 'unordered'], sizes: ['big', 'default'] }, listData([''], 'ordered', 'black', 'big')],
+        [{ styles: ['bad'], colors: [], sizes: 'big' }, listData([''])],
+        [{ ...configured, styles: [], colors: ['unknown'], sizes: null }, listData([''], 'ordered', 'green', 'big')],
+        [{ ...configured, ...fixed }, listData([''])],
+        [{ ...restricted, defaultColor: 'orange' }, listData([''], 'unordered', 'green')],
+    ]
+    const actual = await page.evaluate(async configs => {
+        const results = []
+        for (const config of configs) {
+            const editor = await createEditor(config)
+            results.push((await editor.blocks.insert('list', {}).save()).data)
+            editor.destroy()
+        }
+        return results
+    }, cases.map(([config]) => config))
+    assert.deepEqual(actual, cases.map(([, expected]) => expected))
+})
+
+test('Choices preserve unavailable saved values through read-only mode and change only the selected setting', async () => {
+    await openDefaults()
+    const saved = listData(['<b>Saved</b>'], 'ordered', 'orange', 'big')
+    await page.evaluate(async ({ config, data }) => {
+        window.editor = await createEditor(config, { blocks: [{ type: 'list', data }] }, true)
+    }, { config: { ...restricted, language: 'ru' }, data: saved })
+    assert.equal(await page.locator('ol.cdxColorOrange.cdxFontSizeBig li').innerText(), 'Saved')
+    await page.evaluate(() => editor.readOnly.toggle(false))
+    const data = () => page.evaluate(async () => (await editor.save()).blocks[0].data)
+    assert.deepEqual(await data(), saved)
+    const menu = await openListMenu()
+    assert.deepEqual(await menuLabels(menu), ['Маркированный', '|', 'Зелёный', 'Чёрный', '|', 'Обычный размер', '|'])
+    assert.equal(await menu.locator('.ce-popover-item--active').count(), 0)
+    await menu.getByText('Чёрный', { exact: true }).click()
+    assert.deepEqual(await data(), listData(saved.items, 'ordered', 'black', 'big'))
+    await page.evaluate(async () => editor.render(await editor.save()))
+    assert.deepEqual(await data(), listData(saved.items, 'ordered', 'black', 'big'))
+})
+
+test('Choices show a single replacement only until selected and leave standard actions accessible', async () => {
+    await openDefaults()
+    await page.evaluate(async config => {
+        window.editor = await createEditor(config, { blocks: [
+            { type: 'list', data: { items: ['Saved'], classColor: 'cdxColorOrange', classSize: 'cdxFontSizeBig', style: 'ordered' } },
+        ] })
+    }, fixed)
+    const choose = async (label, labels) => {
+        const menu = await openListMenu()
+        assert.deepEqual(await menuLabels(menu), labels)
+        await menu.getByText(label, { exact: true }).click()
+        await menu.waitFor({ state: 'hidden' })
+    }
+    await choose('Black', ['Bulleted', '|', 'Black', '|', 'Regular size', '|'])
+    await choose('Bulleted', ['Bulleted', '|', 'Regular size', '|'])
+    await choose('Regular size', ['Regular size', '|'])
+    assert.deepEqual(await menuLabels(await openListMenu()), [])
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await page.evaluate(async () => (await editor.save()).blocks[0].data), listData(['Saved']))
+})
+
+test('Choices keep the menus of two editors independent and restore invalid groups', async () => {
+    await openDefaults()
+    await page.evaluate(async config => {
+        const a = await createEditor(config)
+        const b = await createEditor({ styles: null, colors: ['bad'], sizes: [] })
+        a.blocks.insert('list', {})
+        b.blocks.insert('list', {})
+    }, restricted)
+    assert.deepEqual(await menuLabels(await openListMenu(0)), ['Green', 'Black', '|'])
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await menuLabels(await openListMenu(1)),
+        ['Numbered', 'Bulleted', '|', 'Black', 'Orange', 'Green', '|', 'Regular size', 'Large size', '|'])
+})
+
 test('12 сочетаний типа, цвета и размера сохраняются без потерь', async () => {
     const colors = {
         black: ['cdxColorBlack', 'rgb(25, 25, 25)'],
