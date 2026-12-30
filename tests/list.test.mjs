@@ -525,6 +525,135 @@ test('Legacy class names and inline formatting survive a round trip', async () =
     assert.deepEqual(await save(), blocks)
 })
 
+const readyDemo = () => page.waitForSelector('body:not([inert]) #editor .current li')
+async function changeSetting(selector, value) {
+    if (value) await page.selectOption(selector, value)
+    else await page.click(selector)
+    await readyDemo()
+}
+
+test('Demo settings change new lists, preserve existing data and generate matching code', async () => {
+    const original = await save()
+    await page.click('#settings-tab')
+    const snippet = page.locator('#config-code')
+    const initial = await snippet.textContent()
+    assert.ok(!initial.includes('config:'))
+    await changeSetting('#defaultStyle', 'ordered')
+    await changeSetting('#defaultColor', 'green')
+    await changeSetting('#defaultSize', 'big')
+    assert.deepEqual(await save(), original)
+    assert.deepEqual(await json(), original[0])
+    assert.equal(await snippet.textContent(), [
+        'list: {', '  class: ListPlugin,', '  inlineToolbar: true,', '  config: {',
+        "    defaultStyle: 'ordered',", "    defaultColor: 'green',", "    defaultSize: 'big',", '  },', '},',
+    ].join('\n'))
+    await page.click('#add')
+    await page.keyboard.insertText('New list')
+    const updated = await save()
+    assert.deepEqual(updated.slice(0, 3), original)
+    assert.deepEqual(updated[3].data, listData(['New list'], 'ordered', 'green', 'big'))
+    await changeSetting('#reset-settings')
+    assert.equal(await snippet.textContent(), initial)
+    assert.deepEqual(await save(), updated)
+    await page.click('#add')
+    assert.deepEqual((await save()).at(-1).data, listData(['']))
+})
+
+test('Demo menu controls enforce order, fallback and a single replacement in both toolbars', async () => {
+    const original = await save()
+    await page.click('#settings-tab')
+    await page.click('[data-group=color]')
+    await changeSetting('#options > div:last-child button:first-of-type')
+    await changeSetting('#options input[value=black]')
+    assert.equal(await page.inputValue('#defaultColor'), 'green')
+    assert.deepEqual(await page.locator('#workspace [data-field=color]:visible').evaluateAll(nodes => nodes.map(n => n.value)),
+        ['green', 'orange'])
+    assert.match(await page.textContent('#config-code'), /colors: \['green', 'orange'\]/)
+    assert.deepEqual(await menuLabels(await openListMenu()),
+        ['Нумерованный', 'Маркированный', '|', 'Зелёный', 'Оранжевый', '|', 'Обычный размер', 'Крупный размер', '|'])
+    await page.keyboard.press('Escape')
+    await changeSetting('#options input[value=orange]')
+    assert.equal(await page.isDisabled('#options input[value=green]'), true)
+    await page.click('[data-group=style]')
+    await changeSetting('#options input[value=unordered]')
+    await page.click('[data-group=size]')
+    await changeSetting('#options input[value=big]')
+    assert.deepEqual(await save(), original)
+    assert.equal(await page.locator('#workspace [data-field]:visible').count(), 1)
+    await page.click('#workspace button[value=green]')
+    await page.waitForSelector('#fixed')
+    assert.deepEqual(await menuLabels(await openListMenu()), [])
+    await page.keyboard.press('Escape')
+    await page.click('#add')
+    assert.deepEqual((await save()).at(-1).data, listData([''], 'ordered', 'green'))
+    await changeSetting('#reset-settings')
+    assert.equal(await page.locator('#workspace [data-field]:visible').count(), 7)
+})
+
+test('Demo copies code, scoped CSS and live JSON separately and resets the preset', async () => {
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copied = text } } })
+    })
+    const original = await save()
+    await page.click('#settings-tab')
+    await changeSetting('#defaultColor', 'orange')
+    await page.click('#preset')
+    const styles = () => page.locator('#workspace').evaluate(root => {
+        const second = root.querySelector('li + li')
+        return [
+            getComputedStyle(root.querySelector('.cdxColorGreen li')).color,
+            getComputedStyle(root.querySelector('[data-field=color][value=green]'), '::after').backgroundColor,
+            getComputedStyle(root.querySelector('.cdxFontSizeBig')).fontSize,
+            getComputedStyle(second).marginBlockStart,
+        ]
+    })
+    assert.deepEqual(await styles(), ['rgb(124, 58, 237)', 'rgb(124, 58, 237)', '24px', '8px'])
+    assert.deepEqual(await save(), original)
+    for (const [button, source] of [['#copy-config', '#config-code'], ['#copy-css', '#css-code'], ['#copy', '#json']]) {
+        if (button === '#copy') await page.click('#json-tab')
+        await page.click(button)
+        await page.waitForFunction(source => window.copied === document.querySelector(source).textContent, source)
+    }
+    assert.deepEqual(JSON.parse(await page.evaluate(() => window.copied)), original[0])
+    await page.click('#settings-tab')
+    await changeSetting('#reset-settings')
+    assert.equal(await page.isVisible('#css-code'), false)
+    assert.deepEqual(await styles(), ['rgb(8, 124, 84)', 'rgb(8, 124, 84)', '20px', '3px'])
+})
+
+for (const width of [1280, 360]) {
+    test(`Demo keeps edits, settings and preview across language changes at ${width}px`, async () => {
+        await page.setViewportSize({ width, height: 800 })
+        await page.locator('.current li').first().fill('Мой список <notes>')
+        const original = await save()
+        await page.focus('#json-tab')
+        await page.keyboard.press('ArrowRight')
+        await changeSetting('#defaultSize', 'big')
+        await page.click('#preset')
+        await page.click('#preview')
+        await page.waitForSelector('#preview[aria-pressed=true]')
+        for (const lang of ['en', 'ru']) {
+            await changeSetting('#language')
+            assert.equal(await page.getAttribute('html', 'lang'), lang)
+            assert.equal(await page.textContent('#settings-tab'), lang === 'en' ? 'Settings' : 'Настройки')
+            assert.equal(await page.inputValue('#defaultSize'), 'big')
+            assert.equal(await page.isChecked('#preset'), true)
+            assert.equal(await page.isDisabled('#add'), true)
+            assert.equal(await page.locator('[contenteditable=true]').count(), 0)
+            assert.equal(await page.locator('.current li').first().innerText(), 'Мой список <notes>')
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+        }
+        await page.click('#preview')
+        await page.waitForSelector('#preview[aria-pressed=false]')
+        assert.deepEqual(await save(), original)
+        await page.click('#reset')
+        await page.click('dialog [value=reset]')
+        await page.waitForSelector('li:text("Прогуляться по Каракёю")')
+        assert.equal(await page.inputValue('#defaultSize'), 'big')
+        assert.equal(await page.isChecked('#preset'), true)
+    })
+}
+
 test('English mobile demo, settings and live output', async () => {
     await page.setViewportSize({ width: 360, height: 800 })
     await page.click('#language')

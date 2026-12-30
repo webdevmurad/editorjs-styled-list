@@ -40,14 +40,14 @@ h2 { font-size: 19px; font-weight: 670; letter-spacing: -.5px }
 }
 .toolbar { border-bottom: 1px solid var(--line); height: 64px; padding: 0 22px; gap: 4px }
 .toolbar [role=group] { gap: 4px; padding-right: 12px }
-.toolbar [role=group] + [role=group]::before { content: ''; width: 1px; height: 23px; margin-right: 12px; background: var(--line) }
+.toolbar [role=group]:not([hidden]) ~ [role=group]::before { content: ''; width: 1px; height: 23px; margin-right: 12px; background: var(--line) }
 .toolbar button { height: 34px; font-size: 13px }
 [data-field] { width: 34px; padding: 0 }
 [data-field=size] { font-size: 15px !important; font-weight: 630 }
 button[value=big] { font-size: 20px !important }
 [value=black] { --ink: #191919 }
 [value=orange] { --ink: #bf5000 }
-[value=green] { --ink: #087c54 }
+[value=green] { --ink: var(--styled-list-color-green, #087c54) }
 [data-field=color]::after {
     content: ''; width: 17px; height: 17px; border-radius: 50%; background: var(--ink);
 }
@@ -61,7 +61,7 @@ button[data-field=color][aria-pressed=true] { background: none }
 #editor .ce-toolbar__content { margin-bottom: 0 }
 #editor .ce-toolbar__actions { padding-right: 6px }
 #editor .ce-toolbar__plus, #editor .ce-toolbar__settings-btn { width: 25px; color: var(--muted) }
-#editor .cdx-styled-list li + li { margin-top: 3px }
+#workspace { --styled-list-item-gap: 3px }
 .foot { margin-top: auto; height: 48px; padding: 0 22px; justify-content: space-between; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line) }
 #counts { white-space: pre }
 #active { color: var(--purple) }
@@ -77,7 +77,7 @@ kbd { border: 1px solid #d5d9e3; background: white; border-radius: 5px; padding:
 dialog { width: min(390px, 94vw); color: inherit; border: 0; padding: 25px; border-radius: 15px }
 dialog::backdrop { background: #17192e55 }
 form { justify-content: flex-end; gap: 8px }
-@media (min-width: 901px) { section:last-child { position: sticky; top: 16px; align-self: start } }
+@media (min-width: 901px) { section:last-child:has(#settings[hidden]) { position: sticky; top: 16px; align-self: start } }
 @media (max-width: 900px) { main { grid-template-columns: 1fr; gap: 0; padding-top: 12px } .card { min-height: 0 } }
 @media (max-width: 650px) {
     .nav { gap: 4px; height: 64px }
@@ -87,7 +87,7 @@ form { justify-content: flex-end; gap: 8px }
     .nav button { padding: 0 7px; gap: 4px; font-size: 12px }
     .toolbar { padding: 0 9px; gap: 2px }
     .toolbar [role=group] { gap: 0; padding-right: 4px }
-    .toolbar [role=group] + [role=group]::before { margin-right: 4px }
+    .toolbar [role=group]:not([hidden]) ~ [role=group]::before { margin-right: 4px }
     #editor .ce-block__content, #editor .ce-toolbar__content { margin: 0 12px }
     #editor .ce-block__content { padding: 6px 7px }
     .foot { padding: 0 12px; font-size: 11px }
@@ -99,4 +99,61 @@ form { justify-content: flex-end; gap: 8px }
     .nav img { display: none }
     h1 { font-size: 16px }
     .nav button { padding: 0 4px }
+}
+
+[hidden] { display: none !important }
+#fixed { padding: 18px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line) }
+[role=tablist], .segments { display: flex; padding: 3px; border-radius: 11px; background: #eaeaf4 }
+[role=tablist] button, .segments button { height: 32px; padding: 0 12px; font-weight: 600 }
+[role=tab][aria-selected=true], .segments button[aria-pressed=true] {
+    color: #5430cb; background: white; box-shadow: 0 1px 3px #2413541c;
+}
+#settings { min-height: 0; overflow: hidden }
+.settings-section { padding: 17px 20px; font-size: 13px }
+.settings-section + .settings-section { border-top: 1px solid var(--line) }
+.settings-heading, .preset, #options > div, #options label {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+}
+.settings-section h3, .preset { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: -.3px }
+.settings-section p { color: var(--muted); margin: 6px 0 12px; line-height: 1.45 }
+.defaults { display: grid; grid-template-columns: 1.32fr 1.1fr 1fr; gap: 8px }
+.defaults label { color: var(--muted); font-size: 12px; min-width: 0 }
+select {
+    width: 100%; background: white; font: 500 13px 'Inter Variable', sans-serif;
+    height: 36px; border: 1px solid #d5d9e3; color: #202335; border-radius: 8px; padding: 0 5px; margin-top: 5px;
+}
+select, input, #options label, .preset { cursor: pointer; accent-color: var(--purple) }
+.segments { background: #f3f4fa; border-radius: 9px }
+.segments button { padding: 0 10px; height: 27px; font-size: 12px }
+#options > div { min-height: 36px }
+#options label { flex: 1; justify-content: flex-start; gap: 10px; min-height: 34px }
+#options input { width: 16px; height: 16px; margin: 0 }
+#options button { height: 30px; width: 32px; padding: 0; font-size: 18px; color: var(--purple) }
+#options button:disabled { opacity: .25 }
+#preset {
+    appearance: none; width: 38px; height: 22px; background: #858ba1; border-radius: 16px; margin: 0; padding: 3px;
+}
+#preset::after { content: ''; display: block; width: 16px; height: 16px; border-radius: 100%; background: white }
+#preset:checked { background: var(--purple) }
+#preset:checked::after { transform: translateX(16px) }
+#css-example { margin-top: 12px }
+.snippet { background: #fcfcff; padding-top: 11px }
+.settings-heading > button { color: #5430cb; font-size: 13px; padding: 0 6px; height: 32px }
+#settings pre {
+    margin-top: 8px; font: 13px/1.5 Consolas, monospace; color: #443777;
+    background: #f3f2fc; padding: 12px 14px; border-radius: 9px; white-space: pre-wrap;
+}
+@media (min-width: 901px) and (max-width: 1110px), (max-width: 465px) {
+    .settings-section { padding: 14px }
+    .defaults { grid-template-columns: 1fr 1fr }
+    .defaults label:first-child { grid-column: 1 / -1 }
+    .settings-heading { flex-wrap: wrap }
+    .segments button, [role=tablist] button { padding: 0 7px }
+    #reset-settings { font-size: 12px; padding: 0 3px }
+}
+@media (max-width: 370px) {
+    .settings-section { padding: 12px }
+    .segments button { padding: 0 6px }
+    .settings-section h3 { font-size: 14px }
+    #reset-settings { max-width: 110px }
 }

@@ -31,7 +31,7 @@
           <span>Просмотр</span>
         </button>
       </div>
-      <div class="card">
+      <div class="card" id="workspace">
         <div class="toolbar" role="toolbar" aria-label="Настройки списка">
           <div role="group" aria-label="Тип списка">
             <button data-field="style" value="ordered" title="Нумерованный" aria-label="Нумерованный"></button>
@@ -47,28 +47,75 @@
             <button data-field="size" value="big" title="Крупный размер" aria-label="Крупный размер">А</button>
           </div>
         </div>
+        <p id="fixed" hidden>Все параметры списка заданы в настройках.</p>
         <div id="editor"></div>
         <div class="foot"><span id="counts"></span><span id="active"></span></div>
       </div>
       <p class="hint"><kbd>Enter</kbd> — новый пункт. На пустом последнем пункте — выход из списка.</p>
     </section>
-    <section aria-label="Результат сохранения">
+    <section aria-label="Данные и настройки">
       <div class="panel-top">
-        <h2>JSON</h2>
+        <div role="tablist" aria-label="Данные и настройки">
+          <button role="tab" id="json-tab" aria-selected="true" aria-controls="output">JSON</button>
+          <button role="tab" id="settings-tab" aria-selected="false" aria-controls="settings" tabindex="-1">Настройки</button>
+        </div>
         <button id="copy" aria-label="Копировать JSON">
           <svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
           <span>Копировать</span>
         </button>
+        <button id="reset-settings" hidden>Сбросить настройки</button>
       </div>
-      <div class="card inspector">
-        <div class="toolbar" role="group" aria-label="Вывод JSON">
-          <button id="single" aria-pressed="true">Блок</button>
-          <button id="all" aria-pressed="false">Документ</button>
+      <div role="tabpanel" id="output" aria-labelledby="json-tab">
+        <div class="card inspector">
+          <div class="toolbar" role="group" aria-label="Вывод JSON">
+            <button id="single" aria-pressed="true">Блок</button>
+            <button id="all" aria-pressed="false">Документ</button>
+          </div>
+          <pre tabindex="0" aria-label="Данные Editor.js"><code id="json"></code></pre>
+          <div class="foot"><span id="status" role="status">Загрузка…</span><span>editor.save()</span></div>
         </div>
-        <pre tabindex="0" aria-label="Данные Editor.js"><code></code></pre>
-        <div class="foot"><span id="status" role="status">Загрузка…</span><span>editor.save()</span></div>
+        <p class="hint">Выберите список в редакторе, чтобы увидеть его данные. При перезагрузке правки сбросятся.</p>
       </div>
-      <p class="hint">Выберите список в редакторе, чтобы увидеть его данные. При перезагрузке правки сбросятся.</p>
+      <div role="tabpanel" class="card" id="settings" aria-labelledby="settings-tab" hidden>
+        <div class="settings-section">
+          <h3>Новые списки</h3>
+          <p>Параметры применятся при добавлении списка.</p>
+          <div class="defaults">
+            <label>Тип<select id="defaultStyle"></select></label>
+            <label>Цвет<select id="defaultColor"></select></label>
+            <label>Размер<select id="defaultSize"></select></label>
+          </div>
+        </div>
+        <div class="settings-section">
+          <div class="settings-heading">
+            <h3>Меню блока</h3>
+            <div class="segments" role="group" aria-label="Параметры меню">
+              <button data-group="style">Тип</button>
+              <button data-group="color">Цвет</button>
+              <button data-group="size">Размер</button>
+            </div>
+          </div>
+          <p>Выберите варианты и измените их порядок.</p>
+          <div id="options"></div>
+        </div>
+        <div class="settings-section">
+          <label class="preset">Пользовательские стили<input type="checkbox" role="switch" id="preset"></label>
+          <div id="css-example" hidden>
+            <div class="settings-heading">
+              <h3>CSS</h3>
+              <button id="copy-css"><span>Копировать CSS</span></button>
+            </div>
+            <pre id="css-code" tabindex="0"></pre>
+          </div>
+        </div>
+        <div class="settings-section snippet">
+          <div class="settings-heading">
+            <h3>Конфигурация</h3>
+            <button id="copy-config"><span>Копировать код</span></button>
+          </div>
+          <pre id="config-code" tabindex="0" aria-label="Конфигурация"></pre>
+        </div>
+      </div>
     </section>
   </main>
   <dialog aria-labelledby="confirm-title">
