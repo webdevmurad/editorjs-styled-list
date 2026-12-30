@@ -1,11 +1,11 @@
 .cdx-styled-list {
     padding: 6px 0;
-    line-height: 1.6;
+    line-height: var(--styled-list-line-height, 1.6);
     overflow-wrap: anywhere;
 }
 .cdx-styled-list :is(ul, ol) {
     margin: 0;
-    padding-inline-start: 1.65em;
+    padding-inline-start: var(--styled-list-indent, 1.65em);
 }
 .cdx-styled-list ul { list-style: disc; }
 .cdx-styled-list ol { list-style: decimal; }
@@ -14,21 +14,23 @@
     padding-inline-start: .25em;
     outline: none;
     min-height: 1.6em;
+    min-height: 1lh;
 }
+.cdx-styled-list li + li { margin-block-start: var(--styled-list-item-gap, 0); }
 .cdx-styled-list li::marker { font-weight: 600; }
 .cdx-styled-list li:empty::before {
     content: attr(data-placeholder);
     opacity: .58;
     pointer-events: none;
 }
-.cdx-styled-list .cdxColorBlack { color: #191919; }
-.cdx-styled-list .cdxColorOrange { color: #bf5000; }
-.cdx-styled-list .cdxColorGreen { color: #087c54; }
-.cdx-styled-list .cdxFontSizeDefault { font-size: 1rem; }
-.cdx-styled-list .cdxFontSizeBig { font-size: 1.25rem; }
+.cdx-styled-list .cdxColorBlack { color: var(--styled-list-color-black, #191919); }
+.cdx-styled-list .cdxColorOrange { color: var(--styled-list-color-orange, #bf5000); }
+.cdx-styled-list .cdxColorGreen { color: var(--styled-list-color-green, #087c54); }
+.cdx-styled-list .cdxFontSizeDefault { font-size: var(--styled-list-font-size-default, 1rem); }
+.cdx-styled-list .cdxFontSizeBig { font-size: var(--styled-list-font-size-big, 1.25rem); }
 
 @supports (color: light-dark(black, white)) {
-    .cdx-styled-list .cdxColorBlack { color: light-dark(#191919, #f1f3f5); }
-    .cdx-styled-list .cdxColorOrange { color: light-dark(#bf5000, #ffae67); }
-    .cdx-styled-list .cdxColorGreen { color: light-dark(#087c54, #63dca7); }
+    .cdx-styled-list .cdxColorBlack { color: var(--styled-list-color-black, light-dark(#191919, #f1f3f5)); }
+    .cdx-styled-list .cdxColorOrange { color: var(--styled-list-color-orange, light-dark(#bf5000, #ffae67)); }
+    .cdx-styled-list .cdxColorGreen { color: var(--styled-list-color-green, light-dark(#087c54, #63dca7)); }
 }

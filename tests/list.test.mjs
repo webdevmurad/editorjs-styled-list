@@ -268,6 +268,126 @@ test('Choices keep the menus of two editors independent and restore invalid grou
         ['Numbered', 'Bulleted', '|', 'Black', 'Orange', 'Green', '|', 'Regular size', 'Large size', '|'])
 })
 
+const listHolders = () => page.locator('body > div:has(> .codex-editor)')
+const lightColors = ['rgb(25, 25, 25)', 'rgb(191, 80, 0)', 'rgb(8, 124, 84)']
+const darkColors = ['rgb(241, 243, 245)', 'rgb(255, 174, 103)', 'rgb(99, 220, 167)']
+const customColors = scheme => [
+    'rgb(40, 50, 60)', scheme === 'light' ? 'rgb(160, 70, 20)' : 'rgb(255, 180, 90)', 'rgb(10, 90, 50)',
+]
+
+async function styleLists(scheme) {
+    await openDefaults()
+    const blocks = ['black', 'orange', 'green'].flatMap(color =>
+        ['ordered', 'unordered'].map(style => ({
+            type: 'list',
+            data: listData(['One', 'Two'], style, color, style === 'ordered' ? 'big' : 'default'),
+        })))
+    await page.evaluate(async ({ scheme, blocks }) => {
+        document.body.style.colorScheme = scheme
+        window.editor = await createEditor({}, { blocks })
+        await createEditor({}, { blocks })
+    }, { scheme, blocks })
+    await listHolders().first().evaluate(holder => {
+        holder.style.cssText = `
+            --styled-list-color-black: #28323c;
+            --styled-list-color-orange: light-dark(#a04614, #ffb45a);
+            --styled-list-color-green: #0a5a32;
+            --styled-list-font-size-default: 18px;
+            --styled-list-font-size-big: 24px;
+            --styled-list-line-height: 1.5;
+            --styled-list-indent: 42px;
+            --styled-list-item-gap: 7px;
+        `
+    })
+    return blocks.map(block => block.data)
+}
+
+async function checkListStyles(holder, palette, custom) {
+    const styles = await holder.locator('.cdx-styled-list > *').evaluateAll(lists => lists.map(list => {
+        const [first, second] = list.children
+        const text = getComputedStyle(first)
+        const marker = getComputedStyle(first, '::marker')
+        return {
+            tag: list.localName, color: text.color, font: text.fontSize,
+            markerColor: marker.color, markerFont: marker.fontSize,
+            height: parseFloat(text.lineHeight), indent: parseFloat(getComputedStyle(list).paddingInlineStart),
+            gap: second.getBoundingClientRect().top - first.getBoundingClientRect().bottom,
+        }
+    }))
+    assert.equal(styles.length, 6)
+    for (const [index, style] of styles.entries()) {
+        const ordered = index % 2 === 0
+        const color = palette[Math.floor(index / 2)]
+        const font = ordered ? (custom ? 24 : 20) : (custom ? 18 : 16)
+        assert.equal(style.tag, ordered ? 'ol' : 'ul')
+        assert.equal(style.color, color)
+        assert.equal(style.markerColor, color)
+        assert.equal(style.font, font + 'px')
+        assert.equal(style.markerFont, style.font)
+        assert.ok(Math.abs(style.height - font * (custom ? 1.5 : 1.6)) < 0.1)
+        assert.ok(Math.abs(style.indent - (custom ? 42 : font * 1.65)) < 0.1)
+        assert.ok(Math.abs(style.gap - (custom ? 7 : 0)) < 0.1)
+    }
+}
+
+for (const scheme of ['light', 'dark']) {
+    test(`CSS variables scope text, markers and spacing to one ${scheme} editor across reload and read-only mode`, async () => {
+        const original = await styleLists(scheme)
+        const defaults = scheme === 'light' ? lightColors : darkColors
+        const check = async () => {
+            await checkListStyles(listHolders().first(), customColors(scheme), true)
+            await checkListStyles(listHolders().last(), defaults, false)
+        }
+        await check()
+        const saved = await page.evaluate(() => editor.save())
+        assert.deepEqual(saved.blocks.map(block => block.data), original)
+        await page.evaluate(async data => {
+            await editor.render(data)
+            await editor.readOnly.toggle(true)
+        }, saved)
+        await check()
+        await page.evaluate(() => editor.readOnly.toggle(false))
+        await listHolders().first().evaluate(holder => holder.removeAttribute('style'))
+        await checkListStyles(listHolders().first(), defaults, false)
+        assert.deepEqual(await page.evaluate(async () => (await editor.save()).blocks), saved.blocks)
+    })
+
+    test(`CSS variables recolor the ${scheme} settings swatches within their own editor`, async () => {
+        await styleLists(scheme)
+        const menu = await openListMenu()
+        const swatches = menu => menu.locator('.ce-popover-item').filter({ hasText: /^(Black|Orange|Green)$/ })
+            .locator('circle').evaluateAll(dots => dots.map(dot => getComputedStyle(dot).fill))
+        assert.deepEqual(await swatches(menu), customColors(scheme))
+        await listHolders().first().evaluate(holder => holder.style.setProperty('--styled-list-color-green', '#123456'))
+        assert.equal((await swatches(menu))[2], 'rgb(18, 52, 86)')
+        await menu.getByText('Green', { exact: true }).click()
+        await menu.waitFor({ state: 'hidden' })
+        assert.equal(await listHolders().first().locator('li').first().evaluate(li => getComputedStyle(li).color), 'rgb(18, 52, 86)')
+        assert.deepEqual(await page.evaluate(async () => (await editor.save()).blocks[0].data),
+            listData(['One', 'Two'], 'ordered', 'green', 'big'))
+        assert.deepEqual(await swatches(await openListMenu(1)), lightColors)
+    })
+}
+
+test('CSS variables keep empty items one line tall for compact and loose spacing', async () => {
+    await openDefaults()
+    await page.evaluate(async () => {
+        window.editor = await createEditor({}, { blocks: [{ type: 'list', data: { items: [''] } }] })
+    })
+    for (const [height, expected] of [['1.25', 20], ['36px', 36]]) {
+        const row = await listHolders().first().evaluate((holder, height) => {
+            holder.style.setProperty('--styled-list-line-height', height)
+            const li = holder.querySelector('li')
+            const style = getComputedStyle(li)
+            return { minimum: style.minHeight, line: style.lineHeight, actual: li.getBoundingClientRect().height }
+        }, height)
+        assert.equal(row.line, expected + 'px')
+        assert.equal(row.minimum, row.line)
+        // The placeholder and marker can introduce subpixel rounding in the line box.
+        assert.ok(Math.abs(row.actual - expected) < 1)
+    }
+})
+
 test('12 сочетаний типа, цвета и размера сохраняются без потерь', async () => {
     const colors = {
         black: ['cdxColorBlack', 'rgb(25, 25, 25)'],

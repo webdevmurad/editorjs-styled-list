@@ -67,7 +67,8 @@ const inline: SanitizerConfig = {
     },
 }
 
-function dot(fill: string) {
+function dot(color: ListData['color'], fallback: string) {
+    const fill = `var(--styled-list-color-${color}, ${fallback})`
     return `<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="${fill}"/></svg>`
 }
 
@@ -78,9 +79,9 @@ const styleMenu = [
     ['unordered', 'Bulleted', IconListBulleted],
 ] as const
 const colorMenu = [
-    ['black', 'Black', dot('#191919')],
-    ['orange', 'Orange', dot('#bf5000')],
-    ['green', 'Green', dot('#087c54')],
+    ['black', 'Black', dot('black', '#191919')],
+    ['orange', 'Orange', dot('orange', '#bf5000')],
+    ['green', 'Green', dot('green', '#087c54')],
 ] as const
 const sizeMenu = [
     ['default', 'Regular size', IconText],
