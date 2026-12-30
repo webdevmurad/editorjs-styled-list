@@ -30,7 +30,7 @@
     "prepare": "npm run build:plugin",
     "pack:release": "npm run build:plugin && node scripts/pack-release.mjs",
     "verify:npm": "node scripts/pack-release.mjs --from-npm",
-    "test": "node --test tests/size.test.mjs tests/list.test.mjs tests/npm-release.test.mjs"
+    "test": "node --test tests/size.test.mjs tests/list.test.mjs tests/npm-release.test.mjs tests/wait-for-npm.test.mjs"
   },
   "peerDependencies": {
     "@editorjs/editorjs": "^2.31.7"
