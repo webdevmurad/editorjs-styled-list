@@ -1,4 +1,4 @@
-import type { BlockToolConstructorOptions, PopoverItemType, SanitizerConfig } from '@editorjs/editorjs'
+import type { BlockToolConstructorOptions, PopoverItemParams, PopoverItemType, SanitizerConfig } from '@editorjs/editorjs'
 import { IconListBulleted, IconListNumbered, IconText } from '@codexteam/icons'
 import { ListHistory } from './history'
 import './list-plugin.css'
@@ -18,6 +18,12 @@ export interface ListData {
 export interface ListPluginConfig {
     language?: 'en' | 'ru'
     placeholder?: string
+    defaultStyle?: ListData['style']
+    defaultColor?: ListData['color']
+    defaultSize?: ListData['size']
+    styles?: readonly ListData['style'][]
+    colors?: readonly ListData['color'][]
+    sizes?: readonly ListData['size'][]
 }
 
 export type ListInput = Partial<Omit<ListData, 'items'>> & {
@@ -61,8 +67,39 @@ const inline: SanitizerConfig = {
     },
 }
 
-function dot(fill: string) {
+function dot(color: ListData['color'], fallback: string) {
+    const fill = `var(--styled-list-color-${color}, ${fallback})`
     return `<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="${fill}"/></svg>`
+}
+
+type Choice<T> = readonly [value: T, title: keyof typeof translations, icon: string]
+
+const styleMenu = [
+    ['ordered', 'Numbered', IconListNumbered],
+    ['unordered', 'Bulleted', IconListBulleted],
+] as const
+const colorMenu = [
+    ['black', 'Black', dot('black', '#191919')],
+    ['orange', 'Orange', dot('orange', '#bf5000')],
+    ['green', 'Green', dot('green', '#087c54')],
+] as const
+const sizeMenu = [
+    ['default', 'Regular size', IconText],
+    ['big', 'Large size', IconText],
+] as const
+
+function menuGroup<T extends string>(
+    builtIn: readonly Choice<T>[], requested: readonly T[] | undefined, preferred: T | undefined, fallback: T,
+) {
+    const selected = Array.isArray(requested)
+        ? [...new Set(requested)]
+            .map(value => builtIn.find(([code]) => code === value))
+            .filter(item => item !== undefined)
+        : []
+    const choices = selected.length ? selected : builtIn
+    // The built-in menu lists Numbered first, but the original default is Bulleted.
+    const initial = choices.find(([code]) => code === preferred)?.[0] ?? selected[0]?.[0] ?? fallback
+    return { choices, initial }
 }
 
 // Read block boundaries in the inert template before stripping block tags.
@@ -106,14 +143,28 @@ export class ListPlugin {
     private style: ListData['style']
     private color: ListData['color']
     private size: ListData['size']
+    private readonly styles
+    private readonly colors
+    private readonly sizes
     private history = new ListHistory()
 
     constructor(private options: Options) {
-        const { data, api, readOnly } = options
-        this.style = data.style === 'ordered' ? 'ordered' : 'unordered'
-        this.color = data.color && Object.hasOwn(colors, data.color) ? data.color
-            : data.classColor === colors.orange ? 'orange' : data.classColor === colors.green ? 'green' : 'black'
-        this.size = data.size === 'big' || (!data.size && data.classSize === sizes.big) ? 'big' : 'default'
+        const { data, api, readOnly, config } = options
+        this.styles = menuGroup(styleMenu, config?.styles, config?.defaultStyle, 'unordered')
+        this.colors = menuGroup(colorMenu, config?.colors, config?.defaultColor, 'black')
+        this.sizes = menuGroup(sizeMenu, config?.sizes, config?.defaultSize, 'default')
+
+        // Only empty block data uses the configured choices. Preserve even hidden saved values.
+        if (Object.keys(data).length === 0) {
+            this.style = this.styles.initial
+            this.color = this.colors.initial
+            this.size = this.sizes.initial
+        } else {
+            this.style = data.style === 'ordered' ? 'ordered' : 'unordered'
+            this.color = typeof data.color === 'string' && Object.hasOwn(colors, data.color) ? data.color
+                : data.classColor === colors.orange ? 'orange' : data.classColor === colors.green ? 'green' : 'black'
+            this.size = data.size === 'big' || (!data.size && data.classSize === sizes.big) ? 'big' : 'default'
+        }
         this.root.className = 'cdx-styled-list'
         this.list = document.createElement(this.style === 'ordered' ? 'ol' : 'ul')
         this.root.append(this.list)
@@ -173,25 +224,28 @@ export class ListPlugin {
     }
 
     renderSettings() {
-        const option = (title: keyof typeof translations, icon: string, isActive: boolean, apply: () => void) => ({
-            title: this.label(title), icon, isActive, closeOnActivate: true,
-            onActivate: () => {
-                apply()
-                this.refresh()
-                this.options.block.dispatchChange()
-            },
-        })
-        return [
-            option('Numbered', IconListNumbered, this.style === 'ordered', () => this.style = 'ordered'),
-            option('Bulleted', IconListBulleted, this.style === 'unordered', () => this.style = 'unordered'),
-            { type: 'separator' as PopoverItemType.Separator },
-            option('Black', dot('#191919'), this.color === 'black', () => this.color = 'black'),
-            option('Orange', dot('#bf5000'), this.color === 'orange', () => this.color = 'orange'),
-            option('Green', dot('#087c54'), this.color === 'green', () => this.color = 'green'),
-            { type: 'separator' as PopoverItemType.Separator },
-            option('Regular size', IconText, this.size === 'default', () => this.size = 'default'),
-            option('Large size', IconText, this.size === 'big', () => this.size = 'big'),
-        ]
+        const items: PopoverItemParams[] = []
+        if (this.options.readOnly) return items
+
+        const addGroup = <T extends string>(choices: readonly Choice<T>[], current: T, select: (value: T) => void) => {
+            // Keep a single replacement visible until the user applies it to an older list.
+            if (choices.length === 1 && choices[0][0] === current) return
+            if (items.length) items.push({ type: 'separator' as PopoverItemType.Separator })
+            for (const [value, title, icon] of choices) {
+                items.push({
+                    title: this.label(title), icon, isActive: value === current, closeOnActivate: true,
+                    onActivate: () => {
+                        select(value)
+                        this.refresh()
+                        this.options.block.dispatchChange()
+                    },
+                })
+            }
+        }
+        addGroup(this.styles.choices, this.style, value => this.style = value)
+        addGroup(this.colors.choices, this.color, value => this.color = value)
+        addGroup(this.sizes.choices, this.size, value => this.size = value)
+        return items
     }
 
     private focus(item: HTMLElement, offset = 0) {

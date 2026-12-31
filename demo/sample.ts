@@ -1,7 +1,7 @@
 import type { OutputData } from '@editorjs/editorjs'
 import { en } from './language'
 
-export const sample: OutputData = {
+export const sample = (): OutputData => ({
     blocks: [
         {
             id: 'jOk_-yayoJ', type: 'list',
@@ -28,4 +28,4 @@ export const sample: OutputData = {
             },
         },
     ],
-}
+})

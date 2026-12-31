@@ -1,31 +1,42 @@
 name: Release package
 on:
-  push:
-    tags: ['v*.*.*']
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag, including the v prefix
+        description: Existing stable tag, including the v prefix
         required: true
+        type: string
+      verify_only:
+        description: Verify the published npm package instead of rebuilding the tag
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.event_name }}-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  upload-package:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && !inputs.verify_only) ||
+      (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease)
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    outputs:
+      integrity: ${{ steps.asset.outputs.integrity }}
     steps:
-      - name: Validate tag
+      - name: Validate stable tag
         run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ github.event_name == 'release' && github.sha || format('refs/tags/{0}', inputs.tag) }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -39,15 +50,94 @@ jobs:
         env:
           BROWSER: chromium
       - run: npm run pack:release -- "$RUNNER_TEMP" "$TAG"
-      - name: Upload the tested package
+      - name: Attach and verify the tested package
+        id: asset
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/npm-release.mjs attach
+
+  publish-npm:
+    needs: upload-package
+    if: github.event_name == 'release' && github.event.action == 'published' && !github.event.release.draft && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check release, main CI, archive and registry
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE_INTEGRITY: ${{ needs.upload-package.outputs.integrity }}
+        run: node scripts/npm-release.mjs prepare
+      - name: Publish the verified archive with npm trusted publishing
+        if: steps.prepare.outputs.mode == 'publish'
+        env:
+          ARCHIVE: ${{ steps.prepare.outputs.archive }}
+        run: npm publish "./$ARCHIVE" --access public --ignore-scripts --registry=https://registry.npmjs.org/
+
+  verify-npm:
+    needs: [upload-package, publish-npm]
+    # A manual verification deliberately skips both upstream jobs.
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'release' && needs.publish-npm.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.verify_only)
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      PACKAGE_DIR: ${{ github.event_name == 'workflow_dispatch' && 'tagged' || '.' }}
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+    steps:
+      - name: Validate stable tag
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # Older tags have verify:npm but predate the registry wait script.
+      - uses: actions/checkout@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: tagged
+          persist-credentials: false
+      - name: Read the original release archive for manual verification
+        id: asset
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          archive="$RUNNER_TEMP/editorjs-styled-list-${TAG#v}.tgz"
-          test "$(git rev-parse HEAD)" = "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release download "$TAG" --pattern "$(basename "$archive")" --output "$RUNNER_TEMP/existing.tgz"
-            cmp "$archive" "$RUNNER_TEMP/existing.tgz"
-          else
-            gh release create "$TAG" "$archive" --verify-tag --title "$TAG" --notes-file CHANGELOG.md
-          fi
+          archive="editorjs-styled-list-${RELEASE_TAG#v}.tgz"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir "$RUNNER_TEMP"
+          echo "integrity=sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/$archive" | openssl base64 -A)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Wait for the exact release and verify npm integrity
+        working-directory: ${{ env.PACKAGE_DIR }}
+        env:
+          ARCHIVE_INTEGRITY: ${{ needs.upload-package.outputs.integrity || steps.asset.outputs.integrity }}
+        run: node "$GITHUB_WORKSPACE/scripts/wait-for-npm.mjs"
+      - run: npm ci --ignore-scripts
+        working-directory: ${{ env.PACKAGE_DIR }}
+      - name: Install from npm and verify the published package
+        working-directory: ${{ env.PACKAGE_DIR }}
+        env:
+          ARCHIVE_INTEGRITY: ${{ needs.upload-package.outputs.integrity || steps.asset.outputs.integrity }}
+        run: npm run verify:npm -- "$ARCHIVE_INTEGRITY"

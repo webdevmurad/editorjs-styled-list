@@ -1,3 +1,12 @@
+## 1.1.0
+
+- Choose how new lists start with `defaultStyle`, `defaultColor` and `defaultSize`.
+- Use `styles`, `colors` and `sizes` to choose which options appear in the block menu and in what order. Existing lists keep their saved values until you select a replacement.
+- Customize colors, font sizes, line height, indentation and item spacing per editor with eight `--styled-list-*` CSS variables. Color overrides also apply to markers and menu swatches.
+- Try the settings in the English or Russian demo and copy the tool configuration, CSS and saved JSON separately.
+
+The six-field document format is unchanged. Omit the new options and CSS overrides to keep the 1.0.1 defaults.
+
 ## 1.0.1
 
 - Undo and redo typing, splits, merges and multiline pastes within the active list.
