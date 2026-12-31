@@ -17,7 +17,7 @@ Change the color and size of an entire list, including its bullets or numbers. N
 Use a bundler that supports ES modules and CSS. Editor.js is a peer dependency. Import the stylesheet once.
 
 ```sh
-npm install @editorjs/editorjs@2.31.7 editorjs-styled-list@1.0.1
+npm install @editorjs/editorjs@2.31.7 editorjs-styled-list@1.1.0
 ```
 
 ```html
@@ -71,7 +71,7 @@ Set `color-scheme: dark` on a dark editor, or `color-scheme: light dark` if its 
 
 ## Configuration
 
-> The new list defaults, menu options, CSS variables and Settings tab are planned for **1.1.0**. Try them in a local build from `dev`. The npm installation above uses **1.0.1**. To keep its behavior after upgrading, omit all six new options and CSS overrides.
+Version **1.1.0** adds six optional settings and eight CSS variables. Try them in the **Settings** tab of the [demo](https://webdevmurad.github.io/editorjs-styled-list/?lang=en). To keep the **1.0.1** defaults, omit the new options and CSS overrides. Existing documents need no migration.
 
 Replace the `list` entry in `tools` with this example. Add a new list to get a large, black numbered list. The green option appears first in the color menu.
 
