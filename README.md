@@ -8,7 +8,7 @@
 
 Change the color and size of an entire list, including its bullets or numbers. New items inherit the same style. The plugin supports flat lists, inline formatting and read-only mode.
 
-**[Try the demo](https://webdevmurad.github.io/editorjs-styled-list/?lang=en)** · [Installation](#installation) · [Data format](#data-format)
+**[Try the demo](https://webdevmurad.github.io/editorjs-styled-list/?lang=en)** · [Installation](#installation) · [Configuration](#configuration) · [Data format](#data-format)
 
 ![Three lists with different colors and sizes next to the saved Editor.js JSON](https://raw.githubusercontent.com/webdevmurad/editorjs-styled-list/main/assets/demo-en.png)
 
@@ -68,6 +68,75 @@ Choose **Styled List** from the Editor.js toolbox. Open the six-dot block menu t
 ### Colors and links
 
 Set `color-scheme: dark` on a dark editor, or `color-scheme: light dark` if its background follows system preferences. Browsers supporting `light-dark()` adjust all three colors for both text and markers. Saved color names stay the same. Relative links such as `../guide`, `docs/start`, `?lang=en` and `#intro` keep their original destinations.
+
+## Configuration
+
+> The new list defaults, menu options, CSS variables and Settings tab are planned for **1.1.0**. Try them in a local build from `dev`. The npm installation above uses **1.0.1**. To keep its behavior after upgrading, omit all six new options and CSS overrides.
+
+Replace the `list` entry in `tools` with this example. Add a new list to get a large, black numbered list. The green option appears first in the color menu.
+
+```js
+list: {
+  class: ListPlugin,
+  inlineToolbar: true,
+  config: {
+    defaultStyle: 'ordered',
+    defaultColor: 'black',
+    defaultSize: 'big',
+    styles: ['unordered', 'ordered'],
+    colors: ['green', 'black'],
+    sizes: ['big', 'default'],
+  },
+},
+```
+
+### New lists and menu options
+
+All `ListPluginConfig` fields are optional. The arrays also accept readonly tuples.
+
+| New list | Menu array | Allowed values in built-in order | Default |
+| --- | --- | --- | --- |
+| `defaultStyle` | `styles` | `ordered`, `unordered` | `unordered` |
+| `defaultColor` | `colors` | `black`, `orange`, `green` | `black` |
+| `defaultSize` | `sizes` | `default`, `big` | `default` |
+
+- Only empty block data (`{}`) uses new-list defaults. Supplying any field, even `items: []`, uses the saved values and the original defaults for missing fields.
+- Each array sets the available choices and their order. Unknown values and duplicates are skipped, keeping the first occurrence. An omitted or non-array option, an empty array or one with no valid entries restores that group's built-in menu.
+- An available configured default wins. Otherwise the first valid configured choice wins. With no valid array the original default applies. For example, `styles: ['ordered', 'unordered']` alone starts numbered lists, while omitting `styles` starts bulleted lists.
+- A saved orange list stays orange if the menu only allows black. The single Black option stays visible until selected, then the group disappears. Editing, previewing and reloading preserve values outside the menu.
+
+### CSS variables
+
+Set these properties on the editor container. The colors below are listed in light / dark order. A single override works in both themes. Use `light-dark()` for different values. Overrides affect existing lists, markers and menu swatches in this editor and leave the stored codes unchanged.
+
+```css
+#editorjs {
+  --styled-list-color-green: light-dark(#6d28d9, #c4b5fd);
+  --styled-list-font-size-big: 24px;
+  --styled-list-line-height: 1.8;
+  --styled-list-indent: 2em;
+  --styled-list-item-gap: 8px;
+}
+```
+
+| Property | Default |
+| --- | --- |
+| `--styled-list-color-black` | `#191919` / `#f1f3f5` |
+| `--styled-list-color-orange` | `#bf5000` / `#ffae67` |
+| `--styled-list-color-green` | `#087c54` / `#63dca7` |
+| `--styled-list-font-size-default` | `1rem` |
+| `--styled-list-font-size-big` | `1.25rem` |
+| `--styled-list-line-height` | `1.6` |
+| `--styled-list-indent` | `1.65em` |
+| `--styled-list-item-gap` | `0` |
+
+### Try the settings locally
+
+Open the [local demo](http://127.0.0.1:5174/?lang=en) after running `npm ci` and `npm run dev`. In **Settings**, choose defaults, use the checkboxes and arrows to change the block menu, then click **Add list**. Each group keeps at least one choice. Removing the selected default selects the first remaining option.
+
+**Copy code** copies the `list` entry for `tools`, omitting options already implied by the defaults or menu. Turn on **Custom styles** to copy CSS separately and adapt `#editor` to your holder. The demo starts with a 3px item gap. The **JSON** tab shows the live block or document data.
+
+**Reset settings** keeps your document. **Reset** in the header restores the sample after confirmation and keeps your settings. Switching languages keeps edits. Changing the tool configuration or language recreates the editor and clears local undo history. Reloading the page resets the demo.
 
 ## Data format
 
